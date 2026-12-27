@@ -8,11 +8,17 @@ PATCHER_FLAGS += --enable-printf-logs
 endif
 endif
 
+ifneq ($(KEEP_SUPPORTED_DEVICES),)
+ifneq ($(KEEP_SUPPORTED_DEVICES),0)
+PATCHER_FLAGS += --keep-supported-devices
+endif
+endif
+
 .PHONY: all
 all: $(OUTPUT_IPA)
 
 $(OUTPUT_IPA): $(YOUTUBE_IPA) patcher.py inject.js
-	uv run --python 3.12 patcher.py --in $(YOUTUBE_IPA) --out $(OUTPUT_IPA) $(PATCHER_FLAGS)
+	uv run patcher.py --in $(YOUTUBE_IPA) --out $(OUTPUT_IPA) $(PATCHER_FLAGS)
 
 .PHONY: clean
 clean:
