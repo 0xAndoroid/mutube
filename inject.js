@@ -10,7 +10,8 @@
 // in software and are too slow for 4K60 (Apple TV 4K 1st gen, AppleTV6-2) the video then falls
 // behind the audio. Google's own limit for that device is 1440p at any fps, or above 1440p at
 // 30fps or less. So unless the device is a known-fast model (2nd gen AppleTV11-1, 3rd gen
-// AppleTV14-1), refuse formats above 2560x1440 that are over 30fps or have no framerate given.
+// AppleTV14-1, or 4th gen AppleTV18-1), refuse formats above 2560x1440 that are over 30fps
+// or have no framerate given.
 // Native patches are left alone, they are fine on the 3rd gen.
 //
 // HDR cap: HDR is VP9 profile 2 (vp09.02, 10-bit), which is heavier to decode in software than
@@ -23,20 +24,33 @@
 // allows software VP9 up to 1080p at 30fps or less, or 720p at any fps, on boxes that are not
 // the 4K 1st gen. We mirror that for VP9 formats. H.264 is left alone (hardware decoded).
 //
-// SHOW_BANNER prints the cap state and the user agent for 15 seconds after load. Detection is
-// confirmed on Apple TV HD (AppleTV5-3), 4K 1st gen (AppleTV6-2) and 4K 3rd gen (AppleTV14-1),
-// so by default it only shows on models it does not recognise. Set it to true to force it.
+// Hardware VP9 detection: on tvOS 26.2+ with A12+ Apple TV 4K models, patcher.py registers
+// VideoToolbox's supplemental VP9 decoder before Cobalt queries VTIsHardwareDecodeSupported.
+// Cobalt's native video check reports plain VP9 SDR as supported only when VTIsHardwareDecodeSupported
+// said yes; its software VP9 path also requires an experimental=allowed parameter. Probing VP9 without
+// that parameter therefore tells us at runtime whether hardware VP9 is active, so any hardware-VP9
+// Apple TV, including unrecognised models, skips the software-decode caps automatically.
+//
+// SHOW_BANNER prints the cap state, VP9 decode path, and user agent for 15 seconds after load.
+// Detection is confirmed on Apple TV HD (AppleTV5-3), 4K 1st gen (AppleTV6-2) and 4K 3rd gen
+// (AppleTV14-1), so by default it only shows on models it does not recognise. Set it to true to force it.
 //
 (function () {
 if (document.mutube) return;
 document.mutube = true;
 
+var originalIsTypeSupported = window.MediaSource.isTypeSupported.bind(window.MediaSource);
+var vp9Hw = false;
+try {
+  vp9Hw = !!originalIsTypeSupported('video/webm; codecs="vp09.00.41.08"');
+} catch (e) {}
+
 var BLOCK_4K_HDR = false;
 var ua = navigator.userAgent || '';
-var fastBox = /AppleTV(11|14)[-,]1/.test(ua);
+var fastBox = /AppleTV(11|14|18)[-,]1/.test(ua);
 var hdBox = /AppleTV5[-,]3/.test(ua);
-var capOn = !fastBox;
-var SHOW_BANNER = !/AppleTV(5[-,]3|6[-,]2|11[-,]1|14[-,]1)/.test(ua);
+var capOn = !fastBox && !vp9Hw;
+var SHOW_BANNER = !/AppleTV(5[-,]3|6[-,]2|11[-,]1|14[-,]1|18[-,]1)/.test(ua);
 
 // Cobalt goes straight from readyState "loading" to "complete" without ever firing
 // DOMContentLoaded. TizenTube is injected while still "loading", so its modules that
@@ -53,7 +67,7 @@ window.addEventListener('load', function () {
   if (SHOW_BANNER && document.body) {
     var d = document.createElement('div');
     d.style.cssText = 'position:fixed;left:40px;bottom:40px;right:40px;z-index:2147483647;background:#000;color:#fff;font:26px monospace;padding:14px;word-break:break-all;opacity:0.9';
-    d.textContent = 'MuTube: ' + (hdBox ? 'CAP ON (Apple TV HD rules)' : (capOn ? 'CAP ON (4K60 blocked)' : 'CAP OFF')) + ' | ' + ua;
+    d.textContent = 'MuTube: ' + (hdBox ? 'CAP ON (Apple TV HD rules)' : (capOn ? 'CAP ON (4K60 blocked)' : 'CAP OFF')) + ' | VP9 ' + (vp9Hw ? 'HW' : 'SW') + ' | ' + ua;
     document.body.appendChild(d);
     setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, 15000);
   }
@@ -96,8 +110,6 @@ var dimOverlayTimer = setInterval(function () {
 
   clearInterval(dimOverlayTimer);
 }, 250);
-
-var originalIsTypeSupported = window.MediaSource.isTypeSupported.bind(window.MediaSource);
 
 window.MediaSource.isTypeSupported = function (mimeType) {
   var parts = mimeType
